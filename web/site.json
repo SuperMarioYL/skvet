@@ -10,7 +10,9 @@
   },
   "meta": {
     "visual_style": "neon-particle",
-    "demo_source": "docs/demo-results.json"
+    "demo_source": "docs/demo-results.json",
+    "content_version": "v0.11.0",
+    "source_version": "v0.11.0"
   },
   "hero": {
     "headline": {
@@ -118,6 +120,10 @@
     {
       "en": "The pipe-to-shell detector covers the common interpreter spellings (bare, absolute path, sudo/exec/env prefix) but not wrappers that carry their own flags, such as env -i bash or sudo -u user bash; those score MEDIUM.",
       "zh": "管道执行检测覆盖常见解释器写法（裸名、绝对路径、sudo/exec/env 前缀），但不覆盖带自身参数的包装形式，例如 env -i bash 或 sudo -u user bash，这些按 MEDIUM 结算。"
+    },
+    {
+      "en": "Discovery follows symlinked directories for local targets; remote scans skip symlinks that resolve outside the downloaded clone. A scannable file that exists but cannot be read surfaces as SK-ACCESS-001 HIGH rather than a pure-prompt LOW; a target that yields no readable bundle reports n/a (nothing to assess). Scannable files are read completely, with no 1 MiB truncation.",
+      "zh": "发现阶段会跟随本地符号链接的目录；远程扫描会跳过解析到克隆目录之外的符号链接。存在但无法读取的可扫描文件会给出 SK-ACCESS-001 HIGH，不会按纯 prompt 的 LOW 处理；未读到任何可读文件的目标报告 n/a（没有可评估内容）。可扫描文件会完整读取，不在 1 MiB 处截断。"
     }
   ],
   "scene": {
@@ -143,15 +149,15 @@
           "zh": "处理过程"
         },
         "body": {
-          "en": "The fetch layer accepts a directory or shallow-clones a GitHub reference. Discovery identifies SKILL.md and supported plugin/hook layouts. Pure shell, hook and network rules produce findings; scoring sorts them and selects the overall level. Text and JSON renderers expose the same result.",
-          "zh": "fetch 层接受本地目录或浅克隆 GitHub 仓库。发现阶段识别 SKILL.md 及支持的插件、钩子布局。shell、hook、network 规则生成发现项，评分模块排序并确定总体等级，文本和 JSON 输出共享同一结果。"
+          "en": "The bundled demonstration reads the benign and malicious fixtures without executing their scripts, runs the static shell, hook and network rules over the files in memory, and applies the configured exit gate: LOW exits 0 and HIGH exits 2. Every finding keeps its rule, severity and file/line evidence.",
+          "zh": "随仓演示读取正常与恶意样本，不执行其中的脚本；静态 shell、hook 和外连规则在内存中检查文件，再按配置的退出阈值结算：LOW 退出 0，HIGH 退出 2。每项发现保留规则、严重程度以及文件/行号证据。"
         },
         "image": {
           "light": "/assets/presentation/process-light.svg",
           "dark": "/assets/presentation/process-dark.svg",
           "alt": {
-            "en": "Follow the operation",
-            "zh": "处理过程"
+            "en": "Process diagram: read bundled fixtures, run static rules, apply the exit-code gate",
+            "zh": "流程图：读取随仓样本、运行静态规则、应用退出码阈值"
           },
           "mobile": {
             "light": "/assets/presentation/process-mobile-light.svg",
@@ -165,15 +171,15 @@
           "zh": "发现 Skill、解释风险、应用阈值"
         },
         "body": {
-          "en": "The fetch layer accepts a directory or shallow-clones a GitHub reference. Discovery identifies SKILL.md and supported plugin/hook layouts. Pure shell, hook and network rules produce findings; scoring sorts them and selects the overall level. Text and JSON renderers expose the same result.",
-          "zh": "fetch 层接受本地目录或浅克隆 GitHub 仓库。发现阶段识别 SKILL.md 及支持的插件、钩子布局。shell、hook、network 规则生成发现项，评分模块排序并确定总体等级，文本和 JSON 输出共享同一结果。"
+          "en": "The fetch layer accepts a local directory or shallow-clones a GitHub reference. Discovery identifies SKILL.md and supported plugin/hook layouts; it evaluates the scan root itself even when a nested bundle exists, reads scannable files completely, and in remote scans skips symlinks that resolve outside the downloaded clone. Shell, hook and network rules produce findings, and an unreadable scannable file becomes an explicit SK-ACCESS-001 HIGH. Scoring sorts findings and selects the overall level; text and JSON renderers expose the same result.",
+          "zh": "fetch 层接受本地目录或浅克隆 GitHub 仓库。发现阶段识别 SKILL.md 及支持的插件、钩子布局；即使存在嵌套子包也会评估扫描根自身，完整读取可扫描文件，远程扫描还会跳过解析到克隆目录之外的符号链接。shell、hook 和 network 规则生成发现项，无法读取的可扫描文件会作为显式 SK-ACCESS-001 HIGH 报出。评分模块排序并确定总体等级，文本和 JSON 输出共享同一结果。"
         },
         "image": {
           "light": "/assets/presentation/architecture-light.svg",
           "dark": "/assets/presentation/architecture-dark.svg",
           "alt": {
-            "en": "Discover bundles, explain findings, apply the threshold",
-            "zh": "发现 Skill、解释风险、应用阈值"
+            "en": "Architecture diagram: fetch target, discover bundles, apply shell/hook/network rules, score and report",
+            "zh": "架构图：获取目标、发现 Skill 包、应用 shell/hook/外连规则、评分并输出报告"
           },
           "mobile": {
             "light": "/assets/presentation/architecture-mobile-light.svg",
@@ -194,8 +200,8 @@
           "light": "/assets/presentation/integrations-light.svg",
           "dark": "/assets/presentation/integrations-dark.svg",
           "alt": {
-            "en": "Connect the pieces",
-            "zh": "输入与输出"
+            "en": "Integration diagram: local directory and GitHub reference inputs, text and JSON report outputs",
+            "zh": "集成图：本地目录与 GitHub 仓库输入，文本与 JSON 报告输出"
           },
           "mobile": {
             "light": "/assets/presentation/integrations-mobile-light.svg",
@@ -211,8 +217,8 @@
           "zh": "配置"
         },
         "body": {
-          "en": "--fail-on accepts none, low, medium or high (default high). The score is capped at 100; high-severity findings independently produce HIGH. Discovery follows symlinked skill directories; a target that yields no readable bundle reports NONE instead of LOW. Rules inspect shell, supported hook manifests and network patterns; source-backed findings matter more than treating the score as a probability.",
-          "zh": "--fail-on 可选 none、low、medium、high，默认 high。分数上限为 100，单项 high 严重度发现也会直接产生 HIGH。发现阶段会跟随符号链接的 Skill 目录；未读到任何可扫描文件的目标报告 NONE 而不是 LOW。规则检查 shell、支持的钩子清单和外连模式；应关注源码证据，不应把分数当作概率。"
+          "en": "--fail-on accepts none, low, medium or high (default high). The score is capped at 100; high-severity findings independently produce HIGH. An empty target with no discovered bundles reports NONE. Rules inspect shell, supported hook manifests and network patterns; source-backed findings matter more than treating the score as a probability.",
+          "zh": "--fail-on 可选 none、low、medium、high，默认 high。分数上限为 100，单项 high 严重度发现也会直接产生 HIGH。未发现任何 Skill 的空目标报告 NONE。规则检查 shell、支持的钩子清单和外连模式；应关注源码证据，不应把分数当作概率。"
         }
       },
       {
@@ -221,8 +227,8 @@
           "zh": "进一步使用"
         },
         "body": {
-          "en": "scan accepts one target. Local paths work offline; a github.com/owner/repo target requires git and network access. --json preserves detailed evidence, while --fail-on none prints a report without a risk-related failure exit. The last command above intentionally returns 2.",
-          "zh": "scan 接受一个目标。本地路径可离线使用；github.com/owner/repo 目标需要 Git 和网络。--json 保留详细证据，--fail-on none 输出报告而不因风险等级返回失败。上方最后一条命令会按预期返回 2。"
+          "en": "scan accepts one target. Local paths work offline; a github.com/owner/repo target requires git and network access. --json preserves detailed evidence, while --fail-on none prints a report without a risk-related failure exit. A zero-bundle JSON scan keeps verdicts, findings and top_findings as arrays. The last command above intentionally returns 2.",
+          "zh": "scan 接受一个目标。本地路径可离线使用；github.com/owner/repo 目标需要 Git 和网络。--json 保留详细证据，--fail-on none 输出报告而不因风险等级返回失败。零包 JSON 扫描会把 verdicts、findings 和 top_findings 保持为数组。上方最后一条命令会按预期返回 2。"
         },
         "code": "./bin/skvet scan ./testdata/fixtures/benign-skill\n./bin/skvet scan ./testdata/fixtures/malicious-skill --json --fail-on none\n./bin/skvet scan ./testdata/fixtures/malicious-skill --fail-on medium"
       }
