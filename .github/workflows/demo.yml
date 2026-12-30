@@ -1,10 +1,7 @@
 name: Demo GIF
 
 on:
-  workflow_dispatch:
-  push:
-    tags:
-      - "v*.*.*"
+  workflow_dispatch:        # manual only — the committed assets/demo.gif is the source of truth
 
 permissions:
   contents: write
