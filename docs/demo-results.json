@@ -1,6 +1,7 @@
 {
   "schema": 1,
-  "source_revision": "e382e4317d06d14a338106e7e64086d669abdc9e",
+  "version": "0.11.0",
+  "source_revision": "cf9e5332321dc1732027972fae4bda564dc443ba",
   "scope": "Static scan of bundled benign and malicious skill fixtures. Fixture scripts are never executed.",
   "steps": [
     {
