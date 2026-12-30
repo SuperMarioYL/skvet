@@ -51,6 +51,13 @@ var (
 	scriptShebang = regexp.MustCompile(`^#!\s*\S*(sh|bash|zsh|python[0-9.]*|node|ruby|perl)\b`)
 )
 
+// HasScriptShebang reports whether line is an interpreter shebang (#! naming
+// sh/bash/zsh/python/node/ruby/perl). Discovery uses it to classify an
+// extensionless executable script as KindScript rather than a data file.
+func HasScriptShebang(line string) bool {
+	return scriptShebang.MatchString(strings.TrimRight(line, "\r"))
+}
+
 // Check implements Rule.
 func (r ShellRule) Check(files []SourceFile) []Finding {
 	var out []Finding

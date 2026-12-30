@@ -40,8 +40,13 @@ func (r HooksRule) Check(files []SourceFile) []Finding {
 		if f.Kind != KindHooksJSON {
 			continue
 		}
+		// Go's encoding/json does not skip a leading UTF-8 BOM, while
+		// parseFrontmatter already treats one as legitimate manifest input.
+		// Strip it so a BOM cannot downgrade a valid auto-firing hook to the
+		// malformed-JSON SK-HOOK-000 low finding.
+		content := strings.TrimPrefix(f.Content, "\ufeff")
 		var hf hooksFile
-		if err := json.Unmarshal([]byte(f.Content), &hf); err != nil {
+		if err := json.Unmarshal([]byte(content), &hf); err != nil {
 			// Malformed hooks.json is itself worth surfacing — a bundle that
 			// can't be parsed can't be trusted.
 			out = append(out, Finding{
@@ -49,7 +54,7 @@ func (r HooksRule) Check(files []SourceFile) []Finding {
 				Severity: SeverityLow,
 				Surface:  SurfaceHook,
 				Reason:   "hooks.json present but could not be parsed; manual review recommended",
-				Evidence: Evidence{File: f.Path, Line: 1, Snippet: firstNonBlank(strings.Split(f.Content, "\n"))},
+				Evidence: Evidence{File: f.Path, Line: 1, Snippet: firstNonBlank(strings.Split(content, "\n"))},
 			})
 			continue
 		}

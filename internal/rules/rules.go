@@ -47,6 +47,9 @@ const (
 	SurfaceNetwork     Surface = "network"
 	SurfaceObfuscation Surface = "obfuscation"
 	SurfaceSecrets     Surface = "secrets"
+	// SurfaceAccess marks a scannable file that could not be read, so the
+	// scan cannot vouch for its contents.
+	SurfaceAccess Surface = "access"
 )
 
 // Evidence pins a finding to a concrete location so the report can show the
@@ -139,4 +142,21 @@ func SortFindings(f []Finding) {
 		}
 		return f[i].Evidence.Line < f[j].Evidence.Line
 	})
+}
+
+// UnreadableFindings turns the bundle-relative paths discovery could not read
+// into explicit high-severity findings. A pre-install scanner must never report
+// a clean verdict for content it never inspected.
+func UnreadableFindings(paths []string) []Finding {
+	out := make([]Finding, 0, len(paths))
+	for _, p := range paths {
+		out = append(out, Finding{
+			RuleID:   "SK-ACCESS-001",
+			Severity: SeverityHigh,
+			Surface:  SurfaceAccess,
+			Reason:   "scannable file exists but could not be read; its contents were not inspected",
+			Evidence: Evidence{File: p, Snippet: "unreadable file"},
+		})
+	}
+	return out
 }

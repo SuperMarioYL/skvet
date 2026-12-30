@@ -22,8 +22,13 @@ type Target struct {
 	// Source is the original, human-readable target string (for the report).
 	Source string
 	// Remote is true if Path is a freshly cloned temp dir.
-	Remote  bool
-	cleanup func()
+	Remote bool
+	// Containment bounds symlink resolution during discovery. For a remote
+	// clone it is the temp clone path, so an attacker-controlled symlink in
+	// repository content cannot pull host files into the scan; local targets
+	// leave it empty.
+	Containment string
+	cleanup     func()
 }
 
 // Cleanup removes any temp clone. Safe to call on a local-dir target.
@@ -78,10 +83,11 @@ func cloneRemote(ctx context.Context, target string) (*Target, error) {
 	}
 
 	return &Target{
-		Path:    tmp,
-		Source:  target,
-		Remote:  true,
-		cleanup: func() { os.RemoveAll(tmp) },
+		Path:        tmp,
+		Source:      target,
+		Remote:      true,
+		Containment: tmp,
+		cleanup:     func() { os.RemoveAll(tmp) },
 	}, nil
 }
 

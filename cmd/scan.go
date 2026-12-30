@@ -59,15 +59,23 @@ func runScan(cmd *cobra.Command, target string, jsonOut bool, failOn string) err
 	}
 	defer tgt.Cleanup()
 
-	bundles, err := bundle.Discover(tgt.Path)
+	bundles, err := bundle.DiscoverContained(tgt.Path, tgt.Containment)
 	if err != nil {
 		return fmt.Errorf("discover bundles: %w", err)
 	}
 
 	ruleset := rules.DefaultRules()
-	result := report.Result{Source: tgt.Source, Bundles: len(bundles)}
+	result := report.Result{
+		Source:   tgt.Source,
+		Bundles:  len(bundles),
+		Verdicts: []score.Verdict{},
+	}
 	for _, b := range bundles {
 		findings := rules.Run(ruleset, b.Files)
+		if len(b.Unreadable) > 0 {
+			findings = append(findings, rules.UnreadableFindings(b.Unreadable)...)
+			rules.SortFindings(findings)
+		}
 		v := score.Aggregate(b.Path, findings)
 		v.BundleName = b.Name
 		result.Verdicts = append(result.Verdicts, v)

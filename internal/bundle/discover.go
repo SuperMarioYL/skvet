@@ -14,7 +14,6 @@
 package bundle
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -76,14 +75,27 @@ type SkillBundle struct {
 	Manifest string
 	// Files are the already-read source files the rule engine scans.
 	Files []rules.SourceFile
+	// Unreadable lists bundle-relative scannable files that exist but could
+	// not be read (permission/I/O/read errors). Discovery never silently
+	// drops them: each is surfaced as a high-severity finding so a bundle
+	// cannot report a clean verdict for content it never inspected.
+	Unreadable []string
 }
-
-const maxFileBytes = 1 << 20 // 1 MiB cap — skip anything larger (likely a blob).
 
 // Discover walks root and returns every skill bundle found. A bundle is rooted
 // at any directory that holds a SKILL.md, a .claude-plugin/ dir, or a
 // hooks/hooks.json. If root itself is a single bundle it is returned as one.
 func Discover(root string) ([]SkillBundle, error) {
+	return DiscoverContained(root, "")
+}
+
+// DiscoverContained is Discover with a containment root: when containment is
+// non-empty, symlinks whose resolved target lies outside it are skipped instead
+// of followed or read. Remote scans pass the temp clone path so an
+// attacker-controlled repository symlink (`escape -> ../host`, `/`, a device)
+// cannot pull host files into the scan; local scans pass "" and keep the
+// v0.10.0 explicit-target symlink behavior.
+func DiscoverContained(root, containment string) ([]SkillBundle, error) {
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil, err
@@ -92,14 +104,14 @@ func Discover(root string) ([]SkillBundle, error) {
 		return nil, &os.PathError{Op: "discover", Path: root, Err: os.ErrInvalid}
 	}
 
-	roots, err := findBundleRoots(root)
+	roots, err := findBundleRoots(root, containment)
 	if err != nil {
 		return nil, err
 	}
 
 	var bundles []SkillBundle
 	for _, br := range roots {
-		b, err := readBundle(root, br)
+		b, err := readBundle(root, br, containment)
 		if err != nil {
 			return nil, err
 		}
@@ -121,17 +133,42 @@ func Discover(root string) ([]SkillBundle, error) {
 // are supported (an "awesome-skills" repo with many skill subdirs). The walk
 // enters each real directory once, so an ancestor never re-counts a child it
 // already yielded.
-func findBundleRoots(root string) ([]string, error) {
+func findBundleRoots(root, containment string) ([]string, error) {
 	var found []string
 	sawScannable := false
+	// Dedup bundle roots by resolved real path: a symlink pointing back to an
+	// ancestor resolves to a root already yielded, and must not produce a
+	// second bundle with the same files under its link spelling.
+	seenReal := map[string]bool{}
+	addFound := func(p string) {
+		key := p
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			key = real
+		}
+		if seenReal[key] {
+			return
+		}
+		seenReal[key] = true
+		found = append(found, p)
+	}
 
-	err := walkFollowLinks(root, func(path string, d os.DirEntry, isDir bool) (bool, error) {
+	// The scan root itself may be a bundle root. walkFollowLinks visits only
+	// entries strictly below root, so isBundleRoot(root) must be evaluated
+	// explicitly: otherwise the fallback below is skipped as soon as any nested
+	// bundle is found, and the root bundle's SKILL.md, hooks.json and scripts
+	// are never read — a HIGH root would report only its clean child as LOW
+	// with exit 0.
+	if isBundleRoot(root) {
+		addFound(root)
+	}
+
+	err := walkFollowLinks(root, containment, func(path string, d os.DirEntry, isDir bool) (bool, error) {
 		if isDir {
 			if skipDirName(d.Name()) {
 				return false, nil
 			}
 			if isBundleRoot(path) {
-				found = append(found, path)
+				addFound(path)
 			}
 			return true, nil
 		}
@@ -153,7 +190,7 @@ func findBundleRoots(root string) ([]string, error) {
 	// An empty / non-skill dir returns an empty list so the report honestly
 	// prints "0 bundles" instead of a false-clean LOW verdict.
 	if len(found) == 0 && sawScannable {
-		found = append(found, root)
+		addFound(root)
 	}
 	sort.Strings(found)
 	return found, nil
@@ -176,19 +213,33 @@ func skipDirName(name string) bool {
 //
 // visit returns whether to descend into (ignored for files) and an error that
 // aborts the walk. Entry order matches WalkDir's (sorted by name).
-func walkFollowLinks(root string, visit func(path string, d os.DirEntry, isDir bool) (bool, error)) error {
-	return walkDir(root, visit, map[string]bool{})
+func walkFollowLinks(root, containment string, visit func(path string, d os.DirEntry, isDir bool) (bool, error)) error {
+	w := &walker{visit: visit, visited: map[string]bool{}}
+	if containment != "" {
+		real, err := filepath.EvalSymlinks(containment)
+		if err != nil {
+			real = filepath.Clean(containment)
+		}
+		w.containment = real
+	}
+	return w.walkDir(root)
 }
 
-func walkDir(dir string, visit func(path string, d os.DirEntry, isDir bool) (bool, error), visited map[string]bool) error {
+type walker struct {
+	visit       func(path string, d os.DirEntry, isDir bool) (bool, error)
+	visited     map[string]bool
+	containment string
+}
+
+func (w *walker) walkDir(dir string) error {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		real = dir
 	}
-	if visited[real] {
+	if w.visited[real] {
 		return nil
 	}
-	visited[real] = true
+	w.visited[real] = true
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -196,23 +247,43 @@ func walkDir(dir string, visit func(path string, d os.DirEntry, isDir bool) (boo
 	}
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
+		isSymlink := e.Type()&os.ModeSymlink != 0
+		// Inside a remote containment root, an attacker-controlled symlink is
+		// resolved before it is visited or read: a target outside the clone
+		// (a parent directory, an absolute host path, a FIFO/device) is
+		// skipped entirely so host files never enter the scan.
+		if isSymlink && w.containment != "" {
+			resolved, err := filepath.EvalSymlinks(path)
+			if err != nil || !pathWithin(w.containment, resolved) {
+				continue
+			}
+		}
 		isDir := e.IsDir()
-		if !isDir && e.Type()&os.ModeSymlink != 0 {
+		if !isDir && isSymlink {
 			if info, serr := os.Stat(path); serr == nil && info.IsDir() {
 				isDir = true
 			}
 		}
-		descend, err := visit(path, e, isDir)
+		descend, err := w.visit(path, e, isDir)
 		if err != nil {
 			return err
 		}
 		if isDir && descend {
-			if err := walkDir(path, visit, visited); err != nil {
+			if err := w.walkDir(path); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// pathWithin reports whether path is root itself or lives under root.
+func pathWithin(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // isBundleRoot reports whether dir directly holds a bundle marker.
@@ -233,7 +304,7 @@ func isBundleRoot(dir string) bool {
 
 // readBundle reads every scannable file under a bundle root into the rule
 // engine's SourceFile shape.
-func readBundle(scanRoot, bundleRoot string) (SkillBundle, error) {
+func readBundle(scanRoot, bundleRoot, containment string) (SkillBundle, error) {
 	rel, err := filepath.Rel(scanRoot, bundleRoot)
 	if err != nil {
 		rel = bundleRoot
@@ -244,7 +315,7 @@ func readBundle(scanRoot, bundleRoot string) (SkillBundle, error) {
 		Manifest: "",
 	}
 
-	err = walkFollowLinks(bundleRoot, func(path string, d os.DirEntry, isDir bool) (bool, error) {
+	err = walkFollowLinks(bundleRoot, containment, func(path string, d os.DirEntry, isDir bool) (bool, error) {
 		if isDir {
 			if skipDirName(d.Name()) {
 				return false, nil
@@ -266,15 +337,28 @@ func readBundle(scanRoot, bundleRoot string) (SkillBundle, error) {
 		if !scan {
 			return false, nil
 		}
-		content, ok := readCapped(path)
-		if !ok {
-			return false, nil
-		}
 		frel, rerr := filepath.Rel(scanRoot, path)
 		if rerr != nil {
 			frel = path
 		}
 		frel = filepath.ToSlash(frel)
+		content, rerr := readScannable(path)
+		if rerr != nil {
+			// The file exists and is scannable but could not be read. Never
+			// silently drop it: a readable marker (SKILL.md) would otherwise
+			// keep the bundle alive and report a clean pure-prompt LOW for a
+			// script that was never inspected. It is surfaced as a
+			// high-severity finding instead.
+			b.Unreadable = append(b.Unreadable, frel)
+			return false, nil
+		}
+		// An extensionless executable script (e.g. scripts/install starting
+		// `#!/bin/sh`) is a script, not a data file: its comment prose must be
+		// stripped and it must report SK-SHELL-001 like the same bytes named
+		// scripts/install.sh. Sniff the first line for an interpreter shebang.
+		if kind == rules.KindOther && filepath.Ext(path) == "" && rules.HasScriptShebang(firstLine(content)) {
+			kind = rules.KindScript
+		}
 
 		if kind == rules.KindManifest && b.Manifest == "" {
 			b.Manifest = frel
@@ -295,7 +379,16 @@ func readBundle(scanRoot, bundleRoot string) (SkillBundle, error) {
 		return b, err
 	}
 	sort.Slice(b.Files, func(i, j int) bool { return b.Files[i].Path < b.Files[j].Path })
+	sort.Strings(b.Unreadable)
 	return b, nil
+}
+
+// firstLine returns the first physical line of content.
+func firstLine(content string) string {
+	if i := strings.IndexByte(content, '\n'); i >= 0 {
+		return content[:i]
+	}
+	return content
 }
 
 // classify maps a file path to a rule-engine FileKind and whether it should be
@@ -324,35 +417,17 @@ func classify(path string) (rules.FileKind, bool) {
 	}
 }
 
-func readCapped(path string) (string, bool) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", false
-	}
-	// A scannable file larger than the cap is PARTIALLY scanned, not silently
-	// dropped: a malicious skill could otherwise defeat skvet by bloating a
-	// script past 1 MiB (a huge minified/obfuscated install.sh) and getting a
-	// clean LOW verdict. We scan the first maxFileBytes so a payload in the
-	// prefix is still caught; patterns past the cap remain out of reach (full
-	// streaming is out of scope for v0.2).
-	if info.Size() > maxFileBytes {
-		f, err := os.Open(path)
-		if err != nil {
-			return "", false
-		}
-		defer f.Close()
-		buf := make([]byte, maxFileBytes)
-		n, _ := io.ReadFull(f, buf)
-		// io.ReadFull returns n == len(buf) when the file is larger; for the
-		// edge case of exactly-maxFileBytes-after-stat-race, n is still the
-		// readable prefix, which is strictly better than skipping.
-		return string(buf[:n]), true
-	}
+// readScannable reads a scannable file completely. Earlier versions read only
+// the first 1 MiB and treated that prefix as the whole file, so a script whose
+// curl|bash line sat after the cap scored MEDIUM/exit 0 with no truncation
+// indication. Read errors are returned to readBundle so a failed read is
+// surfaced fail-closed rather than treated as complete content.
+func readScannable(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", false
+		return "", err
 	}
-	return string(data), true
+	return string(data), nil
 }
 
 func fileExists(path string) bool {

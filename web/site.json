@@ -230,6 +230,12 @@
   },
   "changelog": [
     {
+      "version": "0.11.0",
+      "date": "2026-12-31",
+      "en": "Closes false-clean verdicts and detection gaps found by auditing the v0.10.0 scanner. Discovery now reads the scan root's own bundle even when a nested child exists; unreadable scannable files surface as a high-severity SK-ACCESS-001 finding instead of a clean pure-prompt LOW; remote scans skip symlinks that resolve outside the downloaded clone; hooks.json strips a leading UTF-8 BOM before parsing; extensionless files with an interpreter shebang are classified as scripts; scannable files are read completely instead of being truncated at 1 MiB; and a zero-bundle JSON scan emits \"verdicts\": [] instead of null.",
+      "zh": "修复审计 v0.10.0 扫描器时发现的假干净判定与检测缺口。发现阶段现在即使存在嵌套子包也会读取扫描根自身的包；存在但读不到的 scannable 文件会作为高严重度 SK-ACCESS-001 发现项出现，不再给出干净的 pure prompt LOW；远程扫描跳过解析到克隆目录之外的符号链接；hooks.json 在解析前剥离 UTF-8 BOM；带解释器 shebang 的无扩展名文件按脚本分类；scannable 文件完整读取而不再在 1 MiB 处静默截断；零包 JSON 扫描输出 \"verdicts\": [] 而不是 null。"
+    },
+    {
       "version": "0.10.0",
       "date": "2026-11-26",
       "en": "Cuts two false-clean verdicts and one false positive. Discovery now follows directory symlinks, so a skills directory reached through one (ln -s ~/dotfiles/skills skills, plugins/x -> ../skills/x) is actually scanned instead of being reported as one empty bundle with the \"pure prompt\" banner and exit 0 while the same tree through its real path was HIGH with exit 2; a target that yielded zero readable files is no longer printed as a clean bundle; and a # that begins a word after ; & ( or ) now starts a comment, so echo hi;# curl … | sh no longer trips SK-SHELL-002 HIGH on comment prose. The changelog also regains the missing v0.5.0 section and every release link.",

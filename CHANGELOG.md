@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
+### Fixed
+- Discovery now evaluates the scan root itself as a bundle root even when a
+  nested bundle exists. Previously `walkFollowLinks` visited only entries
+  strictly below root, so once a nested child bundle made `len(found)`
+  non-zero the root-as-bundle fallback was skipped and the root's SKILL.md,
+  `.claude-plugin/plugin.json`, `hooks/hooks.json` and `scripts/*` were never
+  read: a plugin root with a Stop hook or a skill root with a `curl … | bash`
+  installer reported only its clean child as LOW with exit 0. Root and child
+  are now discovered and scored as separate bundles.
+- A scannable file that exists but cannot be read (`chmod 000`) is recorded on
+  the bundle and surfaced as an explicit high-severity `SK-ACCESS-001` finding
+  naming the file, instead of being silently skipped while a readable SKILL.md
+  kept the bundle alive with a "pure prompt" LOW and exit 0. Bundles whose only
+  scannable file is unreadable still yield zero bundles.
+- Remote scans now confine symlink resolution to the downloaded clone.
+  Attacker-controlled repository symlinks resolving outside the clone
+  (`escape -> ../host`, absolute host paths, FIFOs/devices) are skipped before
+  they are visited or read, so host files no longer enter the scan or finding
+  snippets. Local explicit-target symlink following is unchanged, and in-repo
+  symlinks still work.
+- `hooks.json` parsing strips a leading UTF-8 BOM before JSON decode, so a BOM
+  can no longer downgrade a valid auto-firing Stop hook from `SK-HOOK-001` HIGH
+  (score 40, exit 2) to the malformed-JSON `SK-HOOK-000` low finding.
+- An extensionless file starting with an interpreter shebang (`#!/bin/sh`,
+  `#!/usr/bin/env bash`, …) is classified as `KindScript`, so its comment
+  prose is stripped (no false `SK-SHELL-002` HIGH) and `SK-SHELL-001` reports
+  the script surface exactly as for the same bytes named `install.sh`.
+- Scannable files are read completely instead of being silently truncated at
+  1 MiB: a `curl … | bash` line after byte 1,048,576 now trips `SK-SHELL-002`
+  HIGH (score 70, exit 2) like the sub-1 MiB control, and read errors are
+  surfaced through the fail-closed `SK-ACCESS-001` path.
+- A zero-bundle JSON scan emits `"verdicts": []` instead of `null` (keeping
+  `"bundles": 0` and `"overall": "NONE"`), so consumers iterating the verdict
+  array no longer fail on null. `findings` and `top_findings` stay arrays too.
+
+### Added
+- Per-version evasion tests (`internal/rules/evasion_v0110_test.go`) for the
+  BOM'd `hooks.json` and extensionless shebang script paths.
+- Discovery tests for a root bundle with a nested child, unreadable scannable
+  files, remote symlink containment, extensionless shebang classification and
+  complete reads of large files.
+- A JSON schema test asserting `"verdicts": []` (not null) for zero bundles.
+
 ## [0.10.0] - 2026-11-26
 
 ### Fixed
@@ -269,7 +314,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--json` flag for machine-readable output of the full result.
 - Non-zero exit code `2` on a HIGH verdict, so skvet works as a CI / pre-install gate.
 
-[Unreleased]: https://github.com/SuperMarioYL/skvet/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/SuperMarioYL/skvet/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/SuperMarioYL/skvet/releases/tag/v0.11.0
 [0.10.0]: https://github.com/SuperMarioYL/skvet/releases/tag/v0.10.0
 [0.9.0]: https://github.com/SuperMarioYL/skvet/releases/tag/v0.9.0
 [0.8.0]: https://github.com/SuperMarioYL/skvet/releases/tag/v0.8.0
