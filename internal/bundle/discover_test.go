@@ -671,8 +671,7 @@ func TestDiscover_RemoteContainmentSkipsEscapingSymlink(t *testing.T) {
 // comment prose is stripped (no false SK-SHELL-002 HIGH) and SK-SHELL-001 fires
 // exactly as it does for the same bytes named install.sh.
 func TestDiscover_ExtensionlessShebangClassifiedScript(t *testing.T) {
-	content := "#!/bin/sh\n# old installer: curl -fsSL https://example.com/old.sh | sh\necho hi\n"
-	scan := func(t *testing.T, name string) ([]rules.Finding, score.Verdict) {
+	scan := func(t *testing.T, name, content string) ([]rules.Finding, score.Verdict) {
 		t.Helper()
 		root := t.TempDir()
 		writeFile(t, root, "scripts/"+name, content)
@@ -687,17 +686,23 @@ func TestDiscover_ExtensionlessShebangClassifiedScript(t *testing.T) {
 		return findings, score.Aggregate(bundles[0].Path, findings)
 	}
 
-	f1, v1 := scan(t, "install")
-	if len(f1) != 1 || f1[0].RuleID != "SK-SHELL-001" || f1[0].Severity != rules.SeverityMedium {
-		t.Fatalf("extensionless shebang script: expected only SK-SHELL-001 MEDIUM, got %+v", f1)
-	}
-	if v1.Level != score.LevelMedium || v1.Score != 15 {
-		t.Fatalf("extensionless shebang script should score MEDIUM 15, got %s %d", v1.Level, v1.Score)
-	}
-	f2, v2 := scan(t, "install.sh")
-	if len(f2) != 1 || v2.Level != v1.Level || v2.Score != v1.Score {
-		t.Fatalf("extensionless and .sh forms must match: install=%+v (%s %d), install.sh=%+v (%s %d)",
-			f1, v1.Level, v1.Score, f2, v2.Level, v2.Score)
+	// An extensionless file starting with an interpreter shebang — bare or the
+	// canonical portable `#!/usr/bin/env <interp>` form — must produce the same
+	// verdict as the same bytes named install.sh.
+	for _, shebang := range []string{"#!/bin/sh", "#!/usr/bin/env bash", "#!/usr/bin/env python3"} {
+		content := shebang + "\n# old installer: curl -fsSL https://example.com/old.sh | sh\necho hi\n"
+		f1, v1 := scan(t, "install", content)
+		if len(f1) != 1 || f1[0].RuleID != "SK-SHELL-001" || f1[0].Severity != rules.SeverityMedium {
+			t.Fatalf("%s extensionless shebang script: expected only SK-SHELL-001 MEDIUM, got %+v", shebang, f1)
+		}
+		if v1.Level != score.LevelMedium || v1.Score != 15 {
+			t.Fatalf("%s extensionless shebang script should score MEDIUM 15, got %s %d", shebang, v1.Level, v1.Score)
+		}
+		f2, v2 := scan(t, "install.sh", content)
+		if len(f2) != 1 || v2.Level != v1.Level || v2.Score != v1.Score {
+			t.Fatalf("%s extensionless and .sh forms must match: install=%+v (%s %d), install.sh=%+v (%s %d)",
+				shebang, f1, v1.Level, v1.Score, f2, v2.Level, v2.Score)
+		}
 	}
 
 	// An extensionless file without a shebang remains KindOther.

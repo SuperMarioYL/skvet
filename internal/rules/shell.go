@@ -47,8 +47,9 @@ var (
 	// one-liners in real installers, so it must not slip past either.
 	evalDownload = regexp.MustCompile(`(?i)((?:eval|(?:sh|bash|zsh)\s+-c)\s*["']?\$\(\s*(curl|wget)|(sh|bash|zsh)\s*<\(\s*(curl|wget))`)
 
-	// scriptShebang matches an interpreter shebang on the first line.
-	scriptShebang = regexp.MustCompile(`^#!\s*\S*(sh|bash|zsh|python[0-9.]*|node|ruby|perl)\b`)
+	// scriptShebang matches an interpreter shebang on the first line, including
+	// the canonical portable `#!/usr/bin/env <interp>` wrapper.
+	scriptShebang = regexp.MustCompile(`^#!\s*(?:/\S*/env\s+|\S*/)?(?:sh|bash|zsh|python[0-9.]*|node|ruby|perl)\b`)
 )
 
 // HasScriptShebang reports whether line is an interpreter shebang (#! naming
