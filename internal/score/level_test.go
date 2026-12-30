@@ -7,13 +7,13 @@ func TestParseLevel(t *testing.T) {
 		level Level
 		ok    bool
 	}{
-		"none":   {LevelNone, true},
-		"NONE":   {LevelNone, true},
-		"None":   {LevelNone, true},
-		"low":    {LevelLow, true},
-		"medium": {LevelMedium, true},
-		"high":   {LevelHigh, true},
-		"":       {"", false},
+		"none":    {LevelNone, true},
+		"NONE":    {LevelNone, true},
+		"None":    {LevelNone, true},
+		"low":     {LevelLow, true},
+		"medium":  {LevelMedium, true},
+		"high":    {LevelHigh, true},
+		"":        {"", false},
 		"garbage": {"", false},
 	}
 	for in, want := range cases {

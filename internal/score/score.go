@@ -16,7 +16,7 @@ type Level string
 const (
 	// LevelNone is a sentinel used only by --fail-on none: it is never emitted
 	// as a verdict's level, and as a fail-threshold it means "never exit 2".
-	LevelNone Level = "NONE"
+	LevelNone   Level = "NONE"
 	LevelLow    Level = "LOW"
 	LevelMedium Level = "MEDIUM"
 	LevelHigh   Level = "HIGH"
